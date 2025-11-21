@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Growly Finanzas</title>
+    
+    <!-- ICONO -->
+    <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/272/272525.png">
+    <meta name="theme-color" content="#10B981">
+
+    <!-- MANIFEST -->
+    <link rel="manifest" href='data:application/manifest+json;base64,ewogICJuYW1lIjogIkdyb3dseSBGaW5hbnphcyIsCiAgInNob3J0X25hbWUiOiAiR3Jvd2x5IiwKICAic3RhcnRfdXJsIjogIi4iLAogICJkaXNwbGF5IjogInN0YW5kYWxvbmUiLAogICJiYWNrZ3JvdW5kX2NvbG9yIjogIiMwZjE3MmEiLAogICJ0aGVtZV9jb2xvciI6ICIjMTBCOTgxIiwKICAiaWNvbnMiOiBbCiAgICB7CiAgICAgICJzcmMiOiAiaHR0cHM6Ly9jZG4taWNvbnS1wbmcuZmxhdGljb24uY29tLzUxMi8yNzIvMjcyNTI1LnBuZyIsCiAgICAgICJzaXplcyI6ICIxOTJ4MTkyIiwKICAgICAgInR5cGUiOiAiaW1hZ2UvcG5nIgogICAgfQogIF0KfQ=='>
+
+    <!-- HERRAMIENTAS (Solo React y Tailwind, eliminamos librerías problemáticas) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        body { -webkit-tap-highlight-color: transparent; }
+    </style>
+</head>
+<body class="bg-gray-50 transition-colors duration-300 selection:bg-emerald-500 selection:text-white">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        // --- GRÁFICO DONUT SVG NATIVO (Sin dependencias externas) ---
+        const SimpleDonutChart = ({ data, colors, isDark }) => {
+            const total = data.reduce((a, b) => a + b.value, 0);
+            if (total === 0) return <div className={`flex items-center justify-center h-full text-sm ${isDark?'text-gray-500':'text-gray-400'}`}>Sin gastos aún</div>;
+            
+            let cumulativePercent = 0;
+            // Radio especial para que la circunferencia sea exactamente 100 (C = 2*pi*r => r = 100 / 2pi ≈ 15.9155)
+            const r = 15.9155; 
+            const center = 20; // Viewbox size 40x40
+
+            return (
+                <div className="flex items-center gap-4 h-full">
+                    <div className="relative w-32 h-32 flex-shrink-0">
+                        <svg viewBox="0 0 40 40" className="w-full h-full -rotate-90">
+                            {data.map((item, i) => {
+                                const percent = item.value / total;
+                                const strokeDasharray = `${percent * 100} 100`;
+                                const strokeDashoffset = -cumulativePercent * 100;
+                                cumulativePercent += percent;
+                                return (
+                                    <circle 
+                                        key={i} cx={center} cy={center} r={r}
+                                        fill="transparent" stroke={colors[i % colors.length]} strokeWidth="5"
+                                        strokeDasharray={strokeDasharray} strokeDashoffset={strokeDashoffset}
+                                    />
+                                );
+                            })}
+                        </svg>
+                        <div className={`absolute inset-0 flex flex-col items-center justify-center text-[10px] font-bold ${isDark?'text-white':'text-gray-700'}`}>
+                            <span>Total</span>
+                            <span>{formatMoney(total)}</span>
+                        </div>
+                    </div>
+                    {/* Leyenda */}
+                    <div className="flex-1 space-y-1 overflow-y-auto max-h-32 scrollbar-hide">
+                        {data.map((item, i) => (
+                            <div key={i} className="flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-2">
+                                    <div className="w-2 h-2 rounded-full" style={{backgroundColor: colors[i % colors.length]}}></div>
+                                    <span className={isDark?'text-gray-300':'text-gray-600'}>{item.name}</span>
+                                </div>
+                                <span className="font-medium">{formatMoney(item.value)}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        // --- ICONOS SVG ---
+        const Icon = ({ path, size = 24, className = "" }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={path} /></svg>
+        );
+        const Icons = {
+            Wallet: (p) => <Icon {...p} path="M21 12V7H5a2 2 0 0 1 0-4h14v4M3 7v13a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2H3z" />,
+            Plus: (p) => <Icon {...p} path="M5 12h14M12 5v14" />,
+            TrendingUp: (p) => <Icon {...p} path="M23 6l-9.5 9.5-5-5L1 18" />,
+            TrendingDown: (p) => <Icon {...p} path="M23 18l-9.5-9.5-5 5L1 6" />,
+            Settings: (p) => <Icon {...p} path="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />,
+            Sun: (p) => <Icon {...p} path="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z" />,
+            Moon: (p) => <Icon {...p} path="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />,
+            Trash2: (p) => <Icon {...p} path="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" />,
+            Home: (p) => <Icon {...p} path="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+            Calendar: (p) => <Icon {...p} path="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z M16 2v4M8 2v4M3 10h18" />,
+            Tag: (p) => <Icon {...p} path="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" />,
+            Download: (p) => <Icon {...p} path="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />,
+            Upload: (p) => <Icon {...p} path="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />,
+            X: (p) => <Icon {...p} path="M18 6L6 18M6 6l12 12" />,
+            ChevronLeft: (p) => <Icon {...p} path="M15 18l-6-6 6-6" />,
+            ChevronRight: (p) => <Icon {...p} path="M9 18l6-6-6-6" />,
+        };
+
+        const COLORS_LIGHT = ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6'];
+        const COLORS_DARK = ['#00F0FF', '#7000FF', '#FF003C', '#FCEE0A', '#39FF14'];
+        const DAYS_OF_WEEK = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+        const DEFAULT_CATEGORIES = [
+            { id: '1', name: 'Comida', color: '#F59E0B', budget: 500 },
+            { id: '2', name: 'Pasajes', color: '#3B82F6', budget: 200 },
+            { id: '3', name: 'Salud', color: '#EF4444', budget: 150 },
+            { id: '4', name: 'Ocio', color: '#8B5CF6', budget: 300 },
+            { id: '5', name: 'Vivienda', color: '#10B981', budget: 1000 },
+        ];
+        const formatMoney = (n) => `S/ ${parseFloat(n).toFixed(2)}`;
+        const formatDate = (s) => { if(!s)return''; const parts=s.split('-'); return new Date(parts[0], parts[1]-1, parts[2]).toLocaleDateString('es-PE', {day:'2-digit',month:'short',year:'numeric'}); };
+
+        // --- COMPONENTES ---
+        const Card = ({ children, className = "", isDark }) => (
+            <div className={`rounded-2xl p-5 shadow-lg transition-all duration-300 ${isDark ? 'bg-slate-800/80 border border-slate-700 shadow-[0_0_15px_rgba(0,240,255,0.1)]' : 'bg-white border border-gray-100 shadow-xl'} ${className}`}>{children}</div>
+        );
+        const Button = ({ children, onClick, variant = 'primary', className = "", isDark }) => {
+            const base = "px-4 py-3 rounded-xl font-semibold transition-all active:scale-95 flex items-center justify-center gap-2 shadow-md";
+            const variants = {
+                primary: isDark ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-cyan-500/20" : "bg-emerald-500 text-white shadow-emerald-500/20 hover:bg-emerald-600",
+                secondary: isDark ? "bg-slate-700 text-gray-200" : "bg-gray-100 text-gray-700",
+            };
+            return <button onClick={onClick} className={`${base} ${variants[variant] || variants.primary} ${className}`}>{children}</button>;
+        };
+        const Input = ({ label, value, onChange, type = "text", placeholder, isDark, required = false }) => (
+            <div className="mb-4">
+                <label className={`block text-sm font-medium mb-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{label}</label>
+                <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required} className={`w-full p-3 rounded-xl outline-none border-2 transition-all ${isDark ? 'bg-slate-900 border-slate-700 text-white focus:border-cyan-400' : 'bg-gray-50 border-gray-200 text-gray-900 focus:border-emerald-500'}`} />
+            </div>
+        );
+
+        // --- VISTAS ---
+        const CalendarView = ({ transactions, categories, isDark, handleDeleteTransaction }) => {
+            const [currentDate, setCurrentDate] = useState(new Date());
+            const [selectedDateStr, setSelectedDateStr] = useState(new Date().toISOString().split('T')[0]);
+            const { days, firstDay, year, month } = useMemo(() => {
+                const year = currentDate.getFullYear();
+                const month = currentDate.getMonth();
+                return { days: new Date(year, month + 1, 0).getDate(), firstDay: new Date(year, month, 1).getDay(), year, month };
+            }, [currentDate]);
+
+            const getDayTransactions = (day) => {
+                const d = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                return transactions.filter(t => t.date === d);
+            };
+            
+            return (
+                <div className="pb-24 animate-fade-in space-y-6">
+                    <Card isDark={isDark}>
+                        <div className="flex items-center justify-between mb-4">
+                            <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} className="p-2"><Icons.ChevronLeft size={20}/></button>
+                            <h2 className={`text-lg font-bold capitalize ${isDark ? 'text-white' : 'text-gray-800'}`}>{currentDate.toLocaleString('es-PE', { month: 'long', year: 'numeric' })}</h2>
+                            <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} className="p-2"><Icons.ChevronRight size={20}/></button>
+                        </div>
+                        <div className="grid grid-cols-7 text-center mb-2 text-xs opacity-60"><span>Dom</span><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span></div>
+                        <div className="grid grid-cols-7 gap-1">
+                            {Array.from({ length: firstDay }).map((_, i) => <div key={`empty-${i}`} />)}
+                            {Array.from({ length: days }).map((_, i) => {
+                                const day = i + 1;
+                                const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                                const hasTx = getDayTransactions(day).length > 0;
+                                const isSel = selectedDateStr === dStr;
+                                return (
+                                    <button key={day} onClick={() => setSelectedDateStr(dStr)} className={`h-10 rounded-lg flex flex-col items-center justify-center relative ${isSel ? (isDark ? 'bg-cyan-500 text-white' : 'bg-emerald-500 text-white') : (isDark ? 'hover:bg-slate-700' : 'hover:bg-gray-100')}`}>
+                                        <span className="text-sm">{day}</span>
+                                        {hasTx && <div className="flex gap-0.5"><div className="w-1 h-1 rounded-full bg-yellow-400"></div></div>}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </Card>
+                    <div>
+                        <h3 className={`font-bold mb-3 px-2 ${isDark ? 'text-white' : 'text-gray-800'}`}>Movimientos del {formatDate(selectedDateStr)}</h3>
+                        {transactions.filter(t => t.date === selectedDateStr).map(t => (
+                            <div key={t.id} className={`flex justify-between p-4 mb-2 rounded-xl ${isDark?'bg-slate-800':'bg-white border border-gray-100'}`}>
+                                <span>{t.description}</span>
+                                <div className="flex gap-2 items-center">
+                                    <span className={t.type==='income'?'text-green-500':'text-red-500'}>{formatMoney(t.amount)}</span>
+                                    <button onClick={()=>handleDeleteTransaction(t.id)}><Icons.Trash2 size={14} className="text-red-400"/></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        const CategoriesView = ({ categories, setCategories, transactions, isDark }) => {
+            const [newName, setNewName] = useState('');
+            const add = () => {
+                if(!newName) return;
+                setCategories([...categories, { id: Date.now().toString(), name: newName, color: '#6366f1', budget: 0 }]);
+                setNewName('');
+            };
+            const updateBudget = (id, val) => setCategories(categories.map(c => c.id === id ? { ...c, budget: parseFloat(val) || 0 } : c));
+            
+            return (
+                <div className="pb-24 animate-fade-in space-y-4">
+                    <Card isDark={isDark} className="mb-6">
+                        <h3 className={`font-bold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>Nueva Meta</h3>
+                        <div className="flex gap-2">
+                            <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nombre..." className={`flex-1 p-2 rounded-lg border ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-gray-50 border-gray-200'}`} />
+                            <Button onClick={add} isDark={isDark} className="px-3"><Icons.Plus/></Button>
+                        </div>
+                    </Card>
+                    {categories.map(c => {
+                        const spent = transactions.filter(t => t.category === c.id && t.type === 'expense').reduce((a, b) => a + b.amount, 0);
+                        const pct = c.budget > 0 ? Math.min(100, (spent / c.budget) * 100) : 0;
+                        return (
+                            <div key={c.id} className={`p-4 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-white shadow-sm border border-gray-100'}`}>
+                                <div className="flex justify-between mb-2">
+                                    <span className={isDark ? 'text-white' : 'text-gray-900'}>{c.name}</span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs opacity-50">Meta:</span>
+                                        <input type="number" value={c.budget||''} placeholder="0" onChange={(e)=>updateBudget(c.id, e.target.value)} className={`w-20 text-right text-sm bg-transparent border-b ${isDark ? 'text-cyan-400 border-slate-600' : 'text-emerald-600 border-gray-300'} outline-none`} />
+                                        <button onClick={() => confirm('¿Borrar?') && setCategories(categories.filter(x => x.id !== c.id))} className="text-red-400"><Icons.Trash2 size={14}/></button>
+                                    </div>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-gray-200 dark:bg-slate-700 overflow-hidden">
+                                    <div className={`h-full transition-all duration-500 ${spent > c.budget && c.budget > 0 ? 'bg-red-500' : 'bg-green-500'}`} style={{width: `${pct}%`}}></div>
+                                </div>
+                                <div className="text-xs mt-1 opacity-60 text-right">{formatMoney(spent)} gastados</div>
+                            </div>
+                        )
+                    })}
+                </div>
+            );
+        };
+
+        // --- MAIN ---
+        function GrowlyApp() {
+            const [transactions, setTransactions] = useState([]);
+            const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+            const [budget, setBudget] = useState(0);
+            const [isDark, setIsDark] = useState(false);
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [showModal, setShowModal] = useState(false);
+            const [filter, setFilter] = useState('month');
+            
+            // Form
+            const [amt, setAmt] = useState('');
+            const [desc, setDesc] = useState('');
+            const [cat, setCat] = useState(DEFAULT_CATEGORIES[0].id);
+            const [type, setType] = useState('expense');
+            const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+
+            useEffect(() => {
+                const saved = localStorage.getItem('growly_data');
+                if(saved) {
+                    const p = JSON.parse(saved);
+                    setTransactions(p.transactions || []);
+                    setCategories(p.categories || DEFAULT_CATEGORIES);
+                    setBudget(p.budget || 0);
+                    setIsDark(p.isDark || false);
+                }
+            }, []);
+
+            useEffect(() => {
+                localStorage.setItem('growly_data', JSON.stringify({ transactions, categories, budget, isDark }));
+                if (typeof document !== 'undefined' && document.body) {
+                    if (isDark) document.body.style.backgroundColor = '#0f172a';
+                    else document.body.style.backgroundColor = '#f3f4f6';
+                }
+            }, [transactions, categories, budget, isDark]);
+
+            const filtered = useMemo(() => {
+                const now = new Date();
+                return transactions.filter(t => {
+                    const [y,m,d] = t.date.split('-').map(Number);
+                    if(filter==='day') return y===now.getFullYear() && m===now.getMonth()+1 && d===now.getDate();
+                    if(filter==='week') return new Date(y,m-1,d) >= new Date(now.setDate(now.getDate()-7));
+                    if(filter==='month') return y===now.getFullYear() && m===now.getMonth()+1;
+                    return true;
+                });
+            }, [transactions, filter]);
+
+            const stats = useMemo(() => {
+                let i=0, e=0; filtered.forEach(t => t.type==='income' ? i+=t.amount : e+=t.amount);
+                return { inc: i, exp: e, bal: i-e };
+            }, [filtered]);
+
+            const chartData = useMemo(() => {
+                const d = {};
+                filtered.filter(t=>t.type==='expense').forEach(t => {
+                    const n = categories.find(c=>c.id===t.category)?.name || 'Otros';
+                    d[n] = (d[n]||0) + t.amount;
+                });
+                return Object.keys(d).map(k => ({ name: k, value: d[k] }));
+            }, [filtered]);
+
+            const saveTx = (e) => {
+                e.preventDefault();
+                if(!amt) return;
+                const finalDesc = desc.trim() === '' ? (type === 'expense' ? 'Gasto sin descripción' : 'Ingreso sin descripción') : desc;
+                setTransactions([{ id: Date.now().toString(), amount: parseFloat(amt), description: finalDesc, category: cat, type, date }, ...transactions]);
+                setAmt(''); setDesc(''); setShowModal(false);
+            };
+
+            const handleDeleteTransaction = (id) => {
+                if (confirm('¿Eliminar transacción?')) setTransactions(transactions.filter(t => t.id !== id));
+            };
+
+            const handleExport = () => {
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ transactions, categories, budget, isDark }));
+                const downloadAnchorNode = document.createElement('a');
+                downloadAnchorNode.setAttribute("href", dataStr);
+                downloadAnchorNode.setAttribute("download", "growly_backup.json");
+                document.body.appendChild(downloadAnchorNode);
+                downloadAnchorNode.click();
+                downloadAnchorNode.remove();
+            };
+
+            const handleImport = (e) => {
+                const fileReader = new FileReader();
+                fileReader.readAsText(e.target.files[0], "UTF-8");
+                fileReader.onload = (e) => {
+                    try {
+                        const parsed = JSON.parse(e.target.result);
+                        setTransactions(parsed.transactions || []);
+                        setCategories(parsed.categories || DEFAULT_CATEGORIES);
+                        setBudget(parsed.budget || 0);
+                        setIsDark(parsed.isDark || false);
+                        alert("Datos restaurados correctamente");
+                    } catch (err) { alert("Error al leer el archivo"); }
+                };
+            };
+
+            const renderDashboard = () => (
+                <div className="space-y-6 pb-24 animate-fade-in">
+                    <Card isDark={isDark} className="relative overflow-hidden">
+                        <div className={`absolute top-0 right-0 w-32 h-32 rounded-full blur-3xl opacity-20 -mr-10 -mt-10 ${isDark ? 'bg-cyan-400' : 'bg-emerald-400'}`}></div>
+                        <div className="flex justify-between items-center mb-4">
+                            <h2 className={`text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Balance Total</h2>
+                            <div className="flex gap-2">
+                                {['day','week','month','year'].map(f => (
+                                    <button key={f} onClick={()=>setFilter(f)} className={`px-2 py-1 text-xs rounded ${filter===f ? (isDark?'bg-cyan-500/20 text-cyan-400':'bg-emerald-100 text-emerald-700') : (isDark?'text-gray-500':'text-gray-400')}`}>
+                                        {f==='day'?'Día':f==='week'?'Sem':f==='month'?'Mes':'Año'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="mb-6"><h1 className={`text-4xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-gray-800'}`}>{formatMoney(stats.bal)}</h1></div>
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className={`p-3 rounded-xl ${isDark?'bg-slate-900/50':'bg-green-50'}`}>
+                                <div className="flex items-center gap-2 mb-1 text-green-500"><Icons.TrendingUp size={14} /><span className="text-xs">Ingresos</span></div>
+                                <p className="text-lg font-bold text-green-500">+{formatMoney(stats.inc)}</p>
+                            </div>
+                            <div className={`p-3 rounded-xl ${isDark?'bg-slate-900/50':'bg-red-50'}`}>
+                                <div className="flex items-center gap-2 mb-1 text-red-500"><Icons.TrendingDown size={14} /><span className="text-xs">Gastos</span></div>
+                                <p className="text-lg font-bold text-red-500">-{formatMoney(stats.exp)}</p>
+                            </div>
+                        </div>
+                    </Card>
+
+                    {/* GRÁFICO DONUT PROPIO (SIN RECHARTS) */}
+                    <Card isDark={isDark} className="h-64 flex flex-col">
+                        <h3 className={`font-semibold mb-2 ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>Gastos por Categoría</h3>
+                        <SimpleDonutChart data={chartData} colors={isDark ? COLORS_DARK : COLORS_LIGHT} isDark={isDark} />
+                    </Card>
+
+                    <div>
+                        <h3 className={`font-bold text-lg mb-3 px-2 ${isDark ? 'text-white' : 'text-gray-800'}`}>Movimientos Recientes</h3>
+                        <div className="space-y-3">
+                            {filtered.length === 0 && <p className={`text-center py-4 ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>No hay transacciones en este periodo.</p>}
+                            {filtered.map((t) => (
+                                <div key={t.id} className={`flex items-center justify-between p-4 rounded-xl shadow-sm transition-colors ${isDark ? 'bg-slate-800 text-white border border-slate-700' : 'bg-white text-gray-800 border border-gray-100'}`}>
+                                    <div className="flex items-center gap-3">
+                                        <div className={`p-3 rounded-full ${t.type === 'income' ? (isDark ? 'bg-green-500/10 text-green-400' : 'bg-green-100 text-green-600') : (isDark ? 'bg-red-500/10 text-red-400' : 'bg-red-100 text-red-600')}`}>
+                                            {t.type === 'income' ? <Icons.TrendingUp size={18} /> : <Icons.TrendingDown size={18} />}
+                                        </div>
+                                        <div>
+                                            <p className="font-semibold text-sm">{t.description}</p>
+                                            <p className={`text-xs ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{categories.find(c => c.id === t.category)?.name} • {formatDate(t.date)}</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-col items-end gap-1">
+                                        <span className={`font-bold ${t.type === 'income' ? 'text-green-500' : 'text-red-500'}`}>{t.type === 'income' ? '+' : '-'}{formatMoney(t.amount)}</span>
+                                        <button onClick={() => handleDeleteTransaction(t.id)} className={`text-xs ${isDark ? 'text-slate-600 hover:text-red-400' : 'text-gray-300 hover:text-red-500'}`}><Icons.Trash2 size={14} /></button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+
+            const renderSettings = () => (
+                <div className="space-y-6 pb-24 animate-fade-in">
+                    <Card isDark={isDark}>
+                        <h3 className={`font-bold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>Preferencias</h3>
+                        <div className="flex items-center justify-between mb-6">
+                            <div className="flex items-center gap-3">
+                                <div className={`p-2 rounded-lg ${isDark ? 'bg-cyan-500/20 text-cyan-400' : 'bg-indigo-100 text-indigo-600'}`}>{isDark ? <Icons.Moon size={20}/> : <Icons.Sun size={20}/>}</div>
+                                <div>
+                                    <p className={`font-medium ${isDark ? 'text-white' : 'text-gray-800'}`}>Modo Oscuro</p>
+                                    <p className={`text-xs ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{isDark ? 'Cyber Punk' : 'Clean Light'}</p>
+                                </div>
+                            </div>
+                            <button onClick={() => setIsDark(!isDark)} className={`w-12 h-6 rounded-full relative transition-colors ${isDark ? 'bg-cyan-500' : 'bg-gray-300'}`}>
+                                <div className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${isDark ? 'left-7' : 'left-1'}`}></div>
+                            </button>
+                        </div>
+                    </Card>
+                    <Card isDark={isDark}>
+                        <h3 className={`font-bold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>Gestión de Datos</h3>
+                        <p className={`text-sm mb-4 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>Tus datos se guardan en este dispositivo. Haz copias de seguridad regularmente.</p>
+                        <div className="grid grid-cols-2 gap-3">
+                            <Button variant="secondary" onClick={handleExport} isDark={isDark}><Icons.Download size={18} /> Exportar</Button>
+                            <label className={`cursor-pointer flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold transition-all shadow-md ${isDark ? "bg-slate-700 text-gray-200 hover:bg-slate-600" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>
+                                <Icons.Upload size={18} /> Importar
+                                <input type="file" accept=".json" className="hidden" onChange={handleImport} />
+                            </label>
+                        </div>
+                    </Card>
+                    <div className={`text-center text-xs ${isDark ? 'text-slate-600' : 'text-gray-400'}`}>Growly v1.0 • Hecho para Perú 🇵🇪</div>
+                </div>
+            );
+
+            return (
+                <div className={`min-h-screen font-sans selection:bg-emerald-500 selection:text-white transition-colors duration-300 ${isDark ? 'bg-slate-900' : 'bg-gray-50'}`}>
+                    <header className={`sticky top-0 z-30 px-6 py-4 flex justify-between items-center backdrop-blur-md ${isDark ? 'bg-slate-900/80 border-b border-slate-800' : 'bg-white/80 border-b border-gray-200'}`}>
+                        <div className="flex items-center gap-2 font-bold text-xl"><span className="text-emerald-500"><Icons.Wallet/></span> Growly</div>
+                        <button onClick={()=>setIsDark(!isDark)}>{isDark ? <Icons.Sun/> : <Icons.Moon/>}</button>
+                    </header>
+                    <main className="max-w-2xl mx-auto p-4 md:p-6">
+                        {activeTab === 'dashboard' && renderDashboard()}
+                        {activeTab === 'categories' && <CategoriesView categories={categories} setCategories={setCategories} transactions={transactions} isDark={isDark} />}
+                        {activeTab === 'calendar' && <CalendarView transactions={transactions} categories={categories} isDark={isDark} handleDeleteTransaction={handleDeleteTransaction} />}
+                        {activeTab === 'settings' && renderSettings()}
+                    </main>
+                    {showModal && renderAddModal()}
+                    <button onClick={() => setShowModal(true)} className={`fixed bottom-24 right-6 z-40 w-14 h-14 rounded-full flex items-center justify-center shadow-lg transform transition-transform hover:scale-110 active:scale-95 ${isDark ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-cyan-500/40' : 'bg-emerald-500 text-white shadow-emerald-500/40'}`}><Icons.Plus size={28} strokeWidth={3} /></button>
+                    <nav className={`fixed bottom-0 left-0 w-full z-40 border-t ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-gray-200'}`}>
+                        <div className="max-w-2xl mx-auto flex justify-around items-center h-16">
+                            <button onClick={() => setActiveTab('dashboard')} className={`flex flex-col items-center gap-1 w-full h-full justify-center ${activeTab === 'dashboard' ? (isDark ? 'text-cyan-400' : 'text-emerald-600') : 'opacity-40'}`}><Icons.Home size={20} strokeWidth={activeTab === 'dashboard' ? 2.5 : 2} /><span className="text-[10px] font-medium">Inicio</span></button>
+                            <button onClick={() => setActiveTab('categories')} className={`flex flex-col items-center gap-1 w-full h-full justify-center ${activeTab === 'categories' ? (isDark ? 'text-cyan-400' : 'text-emerald-600') : 'opacity-40'}`}><Icons.Tag size={20} strokeWidth={activeTab === 'categories' ? 2.5 : 2} /><span className="text-[10px] font-medium">Metas</span></button>
+                            <button onClick={() => setActiveTab('calendar')} className={`flex flex-col items-center gap-1 w-full h-full justify-center ${activeTab === 'calendar' ? (isDark ? 'text-cyan-400' : 'text-emerald-600') : 'opacity-40'}`}><Icons.Calendar size={20} strokeWidth={activeTab === 'calendar' ? 2.5 : 2} /><span className="text-[10px] font-medium">Calendario</span></button>
+                            <button onClick={() => setActiveTab('settings')} className={`flex flex-col items-center gap-1 w-full h-full justify-center ${activeTab === 'settings' ? (isDark ? 'text-cyan-400' : 'text-emerald-600') : 'opacity-40'}`}><Icons.Settings size={20} strokeWidth={activeTab === 'settings' ? 2.5 : 2} /><span className="text-[10px] font-medium">Ajustes</span></button>
+                        </div>
+                    </nav>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<GrowlyApp />);
+    </script>
+</body>
+</html>
